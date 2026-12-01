@@ -1,0 +1,61 @@
+name: Native builds and tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: Windows
+          - runner: ubuntu-24.04
+            platform: Linux
+          - runner: macos-15
+            platform: macOS
+          - runner: macos-15-intel
+            platform: macOS
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Linux graphics prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential python3 libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev
+      - name: Setup Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./Scripts/Windows/Setup.ps1
+      - name: Setup Unix
+        if: runner.os != 'Windows'
+        run: bash Scripts/${{ matrix.platform }}/Setup.sh
+      - name: Build and test Windows Debug and Release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./Scripts/Windows/Build.ps1 Debug
+          ./Scripts/Windows/Test.ps1 Debug
+          ./Scripts/Windows/Build.ps1 Release
+          ./Scripts/Windows/Test.ps1 Release
+          ./Scripts/Windows/Package.ps1 Distribution
+      - name: Build and test Unix Debug and Release
+        if: runner.os != 'Windows'
+        run: |
+          bash Scripts/${{ matrix.platform }}/Build.sh Debug
+          bash Scripts/${{ matrix.platform }}/Test.sh Debug
+          bash Scripts/${{ matrix.platform }}/Build.sh Release
+          bash Scripts/${{ matrix.platform }}/Test.sh Release
+          bash Scripts/${{ matrix.platform }}/Package.sh Distribution
+      - name: Upload native package
+        uses: actions/upload-artifact@v6
+        with:
+          name: Snake-${{ matrix.runner }}
+          path: |
+            Dist/*.zip
+            Dist/*.tar.gz
+          if-no-files-found: error
