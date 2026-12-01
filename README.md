@@ -1,6 +1,6 @@
 # SNAKE / PATHFINDER
 
-![Genuine Windows gameplay capture](Render/gameplay.png)
+![Snake Pathfinder gameplay demo](Render/render.gif)
 
 A native C++20 arcade game and interactive graph-search laboratory. Play manually or watch a Snake controller use breadth-first search, depth-first search, or Dijkstra's algorithm while showing the explored cells, frontier and discovered route.
 

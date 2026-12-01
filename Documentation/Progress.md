@@ -43,3 +43,5 @@ Verified latest Debug/Release/Distribution builds without warnings; reran Releas
 ## Pre-commit ignore review
 
 Reviewed .gitignore and added stray native binaries/intermediates, IDE state, Python caches/virtual environments and OS metadata. Verified 29 exclusion cases and 27 required-file cases using Git's own ignore engine. All 67 commit candidates are source, assets, scripts, configuration, documentation or genuine screenshots; README links resolve and no generated outputs or ignored files are already tracked. Raylib checkout is clean at the pinned commit and is restored by setup rather than committed. Release suite rerun passed all 241,735 checks. No staging or commit was performed.
+
+README now features the user-provided Render/render.gif at the top. Verified the referenced file exists; documentation-only change, no build required.
