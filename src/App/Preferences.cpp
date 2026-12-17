@@ -26,7 +26,6 @@ std::filesystem::path Preferences::location() {
     if (base)
         return std::filesystem::path(base) / ".config" / "snake-pathfinder" / "settings.ini";
 #endif
-    // Without a user profile, remain usable without writing into the installation.
     return {};
 }
 void Preferences::load() {
@@ -70,8 +69,7 @@ void Preferences::load() {
         else if (key == "fullscreen")
             fullscreen = number != 0;
     }
-    // Exploration animation is an explicit opt-in for this session, never a
-    // surprise restored from an older settings file.
+    // don't bring exploration back on from an old settings file
     exploration = false;
 }
 void Preferences::save() const {

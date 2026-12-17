@@ -7,13 +7,41 @@ Resources::Resources(const std::filesystem::path &root) {
         atlas = LoadTexture(file("Sprites/atlas.png").c_str());
     if (FileExists(file("UI/menu.png").c_str()))
         artwork = LoadTexture(file("UI/menu.png").c_str());
-    if (FileExists(file("Fonts/arcade.ttf").c_str())) {
-        font = LoadFontEx(file("Fonts/arcade.ttf").c_str(), 48, nullptr, 0);
-        customFont_ = font.texture.id != 0;
-    }
-    if (!customFont_)
-        font = GetFontDefault();
-    SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+    auto loadFont = [&](const char *path, Font &target, bool &custom) {
+        if (FileExists(file(path).c_str())) {
+            // LoadFontEx under-sizes the ExtraBold atlas at 96px and drops glyphs; skyline packing fits
+            int bytes = 0;
+            unsigned char *data = LoadFileData(file(path).c_str(), &bytes);
+            if (data) {
+                target = Font{};
+                target.baseSize = 96;
+                target.glyphCount = 95;
+                target.glyphPadding = 4;
+                target.glyphs = LoadFontData(data, bytes, target.baseSize, nullptr, 0, FONT_DEFAULT);
+                UnloadFileData(data);
+            }
+            if (target.glyphs) {
+                Image sheet = GenImageFontAtlas(target.glyphs, &target.recs, target.glyphCount,
+                                                target.baseSize, target.glyphPadding, 1);
+                target.texture = LoadTextureFromImage(sheet);
+                for (int i = 0; i < target.glyphCount; ++i) {
+                    UnloadImage(target.glyphs[i].image);
+                    target.glyphs[i].image = ImageFromImage(sheet, target.recs[i]);
+                }
+                UnloadImage(sheet);
+            }
+            custom = target.texture.id != 0;
+            if (!custom && target.glyphs)
+                UnloadFont(target);
+        }
+        if (custom) {
+            GenTextureMipmaps(&target.texture);
+            SetTextureFilter(target.texture, TEXTURE_FILTER_TRILINEAR);
+        } else
+            target = GetFontDefault();
+    };
+    loadFont("Fonts/Overpass-Regular.ttf", font, customFont_);
+    loadFont("Fonts/Overpass-ExtraBold.ttf", display, customDisplay_);
     if (atlas.id)
         SetTextureFilter(atlas, TEXTURE_FILTER_POINT);
     InitAudioDevice();
@@ -48,6 +76,8 @@ Resources::~Resources() {
         UnloadTexture(artwork);
     if (customFont_)
         UnloadFont(font);
+    if (customDisplay_)
+        UnloadFont(display);
 }
 void Resources::audio(int track, float master, float musicVolume, float effectVolume) {
     if (!audioReady_)

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <queue>
 #include <tuple>
@@ -113,7 +114,7 @@ SearchResult search(const Grid &grid, Cell start, Cell goal, Algorithm algorithm
         Cell cell{current % grid.width, current / grid.width};
         result.exploration.push_back(cell);
         if (current != target) {
-            // Reverse push order makes DFS visit the same first neighbor as BFS.
+            // push in reverse so DFS tries neighbours in the same order as BFS
             for (int n = 0; n < 4; ++n) {
                 const int k = algorithm == Algorithm::DFS ? 3 - n : n;
                 const Cell next = cell + directions[k];
@@ -232,7 +233,7 @@ Grid generateGrid(const Config &config) {
                 if (y != ((x / 4) % 2 ? height - 3 : 2))
                     grid.costs[grid.index({x, y})] = 0;
     }
-    // Reserve a connected launch corridor and remove isolated islands in one bounded pass.
+    // keep a clear start corridor and fill unreachable pockets
     for (int y = 1; y <= 3; ++y)
         for (int x = 1; x <= 4; ++x)
             grid.costs[grid.index({x, y})] = 1;
@@ -243,13 +244,37 @@ Grid generateGrid(const Config &config) {
     for (std::size_t i = 0; i < grid.costs.size(); ++i)
         if (!connected[i])
             grid.costs[i] = 0;
-    if (config.weighted)
-        for (Cell p : cells)
-            if (p.x > 4 || p.y > 3) {
-                const float value = chance(random);
-                grid.costs[grid.index(p)] = value < .12f ? 5 : value < .35f ? 3 : 1;
+    if (config.weighted && !cells.empty()) {
+        // keep hotzone centres off the start corridor (x 1-4, y 1-3)
+        const int radius = hotzonePeak - 1;
+        auto corridorDistance = [](Cell p) {
+            const int dx = std::max({0, 1 - p.x, p.x - 4}), dy = std::max({0, 1 - p.y, p.y - 3});
+            return dx + dy;
+        };
+        auto manhattan = [](Cell a, Cell b) { return std::abs(a.x - b.x) + std::abs(a.y - b.y); };
+        std::vector<Cell> centers;
+        const int wanted = hotzoneCount(width, height);
+        for (int pass = 0; pass < 2 && static_cast<int>(centers.size()) < wanted; ++pass)
+            for (int attempt = 0; attempt < 400 && static_cast<int>(centers.size()) < wanted; ++attempt) {
+                const Cell center = cells[random() % cells.size()];
+                if (corridorDistance(center) < radius)
+                    continue;
+                const int spacing = pass == 0 ? 2 * radius : radius;
+                if (std::all_of(centers.begin(), centers.end(),
+                                [&](Cell c) { return manhattan(c, center) >= spacing; }))
+                    centers.push_back(center);
             }
+        for (Cell p : cells) {
+            int cost = 1;
+            for (Cell c : centers)
+                cost = std::max(cost, hotzonePeak - manhattan(c, p));
+            grid.costs[grid.index(p)] = cost;
+        }
+    }
     return grid;
+}
+int hotzoneCount(int width, int height) {
+    return std::clamp(width * height / 160, 1, 6);
 }
 
 Simulation::Simulation(Config initial) : config(initial), random_(initial.seed) {
@@ -263,6 +288,10 @@ void Simulation::reset(bool run) {
     direction = {1, 0};
     pending_.reset();
     score = 0;
+    regularEaten = 0;
+    powerUp.reset();
+    powerUpRemaining = 0;
+    target.reset();
     random_.seed(config.seed + static_cast<unsigned>(stats.runs));
     status = run ? Status::Running : Status::Stopped;
     message = run ? "Simulation started" : "Ready";
@@ -295,6 +324,8 @@ void Simulation::pause() {
 void Simulation::requestDirection(Cell next) {
     if (status != Status::Running && status != Status::Paused)
         return;
+    if (aiControlled())
+        return;
     if (std::abs(next.x) + std::abs(next.y) != 1 || pending_)
         return;
     if (body.size() > 1 && next.x == -direction.x && next.y == -direction.y)
@@ -309,7 +340,7 @@ bool Simulation::legal(Cell next) const {
         return false;
     if (body.size() > 1 && delta.x == -direction.x && delta.y == -direction.y)
         return false;
-    const bool growing = fruit && next == *fruit;
+    const bool growing = (fruit && next == *fruit) || (powerUp && next == *powerUp);
     for (std::size_t i = 0; i < body.size(); ++i)
         if (body[i] == next && (growing || i + 1 < body.size()))
             return false;
@@ -321,7 +352,10 @@ bool Simulation::spawnFruit() {
         return false;
     auto cells = reachable(grid, body.front(), body, false);
     cells.erase(std::remove_if(cells.begin(), cells.end(),
-                               [&](Cell p) { return std::find(body.begin(), body.end(), p) != body.end(); }),
+                               [&](Cell p) {
+                                   return std::find(body.begin(), body.end(), p) != body.end() ||
+                                          (powerUp && p == *powerUp);
+                               }),
                 cells.end());
     if (cells.empty()) {
         bool any = false;
@@ -335,29 +369,102 @@ bool Simulation::spawnFruit() {
             ++stats.runs;
             return false;
         }
-        // No reachable alternative exists. Occupancy can change on subsequent ticks.
         for (int y = 0; y < grid.height; ++y)
             for (int x = 0; x < grid.width; ++x)
-                if (grid.walkable({x, y}) && std::find(body.begin(), body.end(), Cell{x, y}) == body.end())
+                if (grid.walkable({x, y}) && std::find(body.begin(), body.end(), Cell{x, y}) == body.end() &&
+                    !(powerUp && Cell{x, y} == *powerUp))
                     cells.push_back({x, y});
+        if (cells.empty())
+            return false;
     }
     fruit = cells[random_() % cells.size()];
     return true;
 }
+bool Simulation::powerUpActive() const {
+    return powerUpRemaining > 0;
+}
+bool Simulation::aiControlled() const {
+    return automatic || powerUpActive();
+}
+Algorithm Simulation::activeAlgorithm() const {
+    return !automatic && powerUpActive() ? Algorithm::Dijkstra : algorithm;
+}
+void Simulation::elapse(double seconds) {
+    if (status != Status::Running || !powerUpActive() || !(seconds > 0))
+        return;
+    powerUpRemaining -= seconds;
+    if (powerUpRemaining <= 0) {
+        powerUpRemaining = 0;
+        pending_.reset();
+        message = automatic ? "Power-up expired" : "AI power-up expired: player control";
+    }
+}
+bool Simulation::spawnPowerUp() {
+    powerUp.reset();
+    if (body.empty())
+        return false;
+    auto cells = reachable(grid, body.front(), body, false);
+    cells.erase(std::remove_if(cells.begin(), cells.end(),
+                               [&](Cell p) {
+                                   return std::find(body.begin(), body.end(), p) != body.end() ||
+                                          (fruit && p == *fruit);
+                               }),
+                cells.end());
+    if (cells.empty())
+        return false;
+    powerUp = cells[random_() % cells.size()];
+    return true;
+}
+std::vector<Cell> Simulation::obstacles() const {
+    return body.size() > 1 ? std::vector<Cell>(body.begin() + 1, body.end()) : std::vector<Cell>{};
+}
+std::optional<Cell> Simulation::reverseCell() const {
+    if (body.empty())
+        return std::nullopt;
+    return body.front() + Cell{-direction.x, -direction.y};
+}
+SearchResult Simulation::plan(Algorithm value, Cell goal) const {
+    return search(grid, body.front(), goal, value, obstacles(), reverseCell());
+}
 void Simulation::refreshPath() {
-    if (body.empty() || !fruit) {
+    const Algorithm active = activeAlgorithm();
+    target.reset();
+    if (body.empty() || (!fruit && !powerUp)) {
         route = {};
-        route.algorithm = algorithm;
+        route.algorithm = active;
         route.failure = "No fruit target";
         return;
     }
-    std::vector<Cell> blocked;
-    for (std::size_t i = 1; i + 1 < body.size(); ++i)
-        blocked.push_back(body[i]);
-    route = search(grid, body.front(), *fruit, algorithm, blocked,
-                   body.front() + Cell{-direction.x, -direction.y});
-    ++stats.searches;
-    stats.searchMicroseconds += route.microseconds;
+    // cheapest route wins; ties go to fewer moves, then the regular fruit
+    std::optional<SearchResult> best;
+    std::optional<Cell> bestGoal;
+    for (const auto &goal : {fruit, powerUp}) {
+        if (!goal)
+            continue;
+        SearchResult candidate = plan(active, *goal);
+        ++stats.searches;
+        stats.searchMicroseconds += candidate.microseconds;
+        auto key = [&](const SearchResult &r) {
+            return active == Algorithm::BFS ? std::make_pair(r.length, r.cost) : std::make_pair(r.cost, r.length);
+        };
+        if (!best || (candidate.found && (!best->found || key(candidate) < key(*best)))) {
+            best = std::move(candidate);
+            bestGoal = goal;
+        }
+    }
+    route = std::move(*best);
+    target = route.found ? bestGoal : (fruit ? fruit : powerUp);
+}
+std::array<SearchResult, 3> Simulation::compareAlgorithms() const {
+    std::array<SearchResult, 3> results{};
+    for (int i = 0; i < 3; ++i) {
+        results[i].algorithm = static_cast<Algorithm>(i);
+        if (body.empty() || !target)
+            results[i].failure = "No fruit target";
+        else
+            results[i] = plan(static_cast<Algorithm>(i), *target);
+    }
+    return results;
 }
 Cell Simulation::chooseMove() {
     if (body.empty())
@@ -372,7 +479,7 @@ Cell Simulation::chooseMove() {
         const Cell next = head + delta;
         if (!legal(next))
             continue;
-        const bool eating = fruit && next == *fruit;
+        const bool eating = (fruit && next == *fruit) || (powerUp && next == *powerUp);
         auto future = body;
         future.push_front(next);
         if (!eating)
@@ -414,6 +521,10 @@ void Simulation::tick(bool singleStep) {
     if (automatic) {
         refreshPath();
         next = chooseMove();
+    } else if (powerUpActive()) {
+        // replan and take only the first step. no route: take the move with the most free space
+        refreshPath();
+        next = route.found && route.path.size() > 1 && legal(route.path[1]) ? route.path[1] : chooseMove();
     } else {
         if (pending_)
             direction = *pending_;
@@ -422,18 +533,30 @@ void Simulation::tick(bool singleStep) {
     pending_.reset();
     if (!legal(next)) {
         status = Status::GameOver;
+        powerUpRemaining = 0;
         message = automatic ? "No legal movement remains" : "Collision";
         ++stats.runs;
         return;
     }
     direction = {next.x - body.front().x, next.y - body.front().y};
-    const bool eating = fruit && next == *fruit;
+    const bool eatingFruit = fruit && next == *fruit;
+    const bool eatingPowerUp = powerUp && next == *powerUp;
     body.push_front(next);
-    if (eating) {
+    if (eatingFruit || eatingPowerUp) {
         ++score;
         ++stats.fruits;
         stats.highScore = std::max(stats.highScore, score);
-        spawnFruit();
+        if (eatingPowerUp) {
+            powerUp.reset();
+            powerUpRemaining = powerUpDuration;
+            message = "AI power-up: AI in control";
+        }
+        if (eatingFruit) {
+            ++regularEaten;
+            spawnFruit();
+            if (!automatic && !powerUp && powerUpEvery > 0 && regularEaten % powerUpEvery == 0)
+                spawnPowerUp();
+        }
     } else
         body.pop_back();
     ++stats.ticks;

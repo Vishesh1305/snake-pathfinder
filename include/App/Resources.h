@@ -6,7 +6,7 @@ namespace snake {
 class Resources {
   public:
     Texture2D atlas{}, artwork{};
-    Font font{};
+    Font font{}, display{};
     explicit Resources(const std::filesystem::path &root);
     ~Resources();
     Resources(const Resources &) = delete;
@@ -15,7 +15,7 @@ class Resources {
     void sound(int index);
 
   private:
-    bool audioReady_ = false, customFont_ = false;
+    bool audioReady_ = false, customFont_ = false, customDisplay_ = false;
     int track_ = -1;
     double lastSound_ = -1;
     float effectVolume_ = .5f;

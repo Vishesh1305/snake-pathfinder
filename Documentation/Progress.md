@@ -45,3 +45,27 @@ Verified latest Debug/Release/Distribution builds without warnings; reran Releas
 Reviewed .gitignore and added stray native binaries/intermediates, IDE state, Python caches/virtual environments and OS metadata. Verified 29 exclusion cases and 27 required-file cases using Git's own ignore engine. All 67 commit candidates are source, assets, scripts, configuration, documentation or genuine screenshots; README links resolve and no generated outputs or ignored files are already tracked. Raylib checkout is clean at the pinned commit and is restored by setup rather than committed. Release suite rerun passed all 241,735 checks. No staging or commit was performed.
 
 README now features the user-provided Render/render.gif at the top. Verified the referenced file exists; documentation-only change, no build required.
+
+## VGP230 rubric alignment and approach HUD (2026-12-17, macOS)
+
+Brought the project in line with the VGP230 "AI-Powered Snake" rubric while keeping BFS, DFS and Dijkstra. Map of every requirement to code and tests: Documentation/RubricMap.md. Agent context: CLAUDE.md (imports AGENTS.md).
+
+- Core: diamond hotzones (5 centre, -1 per step to 1) replace random 1/3/5 weights; AI power-up (every 2nd fruit, 10 s elapsed time, resets on a second one, input ignored, state kept on return); power-up AI always plans with Dijkstra and executes only the first step of a fresh plan; planner blocks the tail; target = cheaper of fruit and power-up; `compareAlgorithms()` for the HUD.
+- App: header mode badge with countdown bar and score, countdown arc on the head, mode-change banner, power-up sprite, hotzone heat colours and COST 1-5 legend, target ring with remaining cost/moves tag, fewest-moves route as dots, Approach panel (target, next move and cost, cost-left bar, live BFS/DFS/Dijkstra table with verdicts, detour savings), U key drops a power-up, `--smoke-power-up` capture flag. Interactive launches enable hotzones.
+
+Verified on macOS 26 (Apple Silicon, Apple clang, Premake 5.0.0-beta8, Raylib 5.5 pinned commit via Scripts/macOS/Setup.sh): Release and Debug builds without warnings; Release and Debug tests pass, 364,024 checks (17,982 replay ticks unchanged). Real graphical smoke sessions (automatic, power-up, menu) captured at 2560x1680 framebuffer / 2.0 DPI and inspected.
+
+Not yet verified: live keyboard play of the new features (U, steering lock during AI, expiry hand-back) in an interactive window; Windows/Linux builds of these changes.
+
+### Road-sign interface redesign (2026-12-17)
+Game HUD and main menu redesigned around road-sign vernacular (the AI is a route planner): asphalt board, green/blue guide signs for mode and the next target, orange Detour sign when no route exists, work-zone orange hotzones, yellow lane dashes for the fewest-moves route, stop-sign octagon on a crash. Typeface: Overpass Regular and ExtraBold (SIL OFL 1.1, Assets/Fonts with license), rasterised at 96 px with mipmaps; raylib's default font is the fallback. The old always-visible control panel is now a settings drawer (Settings button or Tab) with Play / Map / Sound tabs, plain-language labels, segmented choices and switches; the search visualiser is folded away by default. The main menu shows a live Dijkstra autopilot preview on its own random map and supports arrow keys and Enter. Interactive games use a lighter obstacle field (10% of cells instead of 18%) and every new game (menu or R) gets a fresh random map; Space retries the same map. Core defaults and tests are unchanged. New capture flag: `--smoke-drawer [0|1|2]`.
+
+Verified on macOS (Apple Silicon): Release and Debug builds without warnings; Release tests pass, 364,024 checks; smoke captures of the menu, the power-up HUD, automatic mode and all three drawer tabs inspected. Not verified: live mouse/keyboard interaction with the drawer, crash/paused overlays (not reachable in smoke mode), Windows/Linux.
+
+Font loading builds the atlas with raylib's skyline packer: LoadFontEx's default packer under-sized the ExtraBold atlas at 96 px and dropped [ \ ] ^. The remaining log warning about '|' being taller than the font size is harmless; the UI never draws it.
+
+Review fixes: a crash during a power-up now ends the countdown (new test, 364,025 checks); a manual game waits while the settings drawer is open (the autopilot keeps driving); building a new map no longer shows a stale mode banner; Esc and Tab release the map number field and close the drawer; the font loader frees its glyphs if the texture upload fails; stale docs updated.
+
+Build note: on rebuilds the post-build asset copy nests into Bin/.../Assets/Assets when the folder already exists; delete Bin/<platform>/<arch>/<config>/Assets before rebuilding after asset changes.
+
+Media: Render/render.gif re-recorded with the power-up, hotzones and road-sign HUD (1200 px wide, about 15 fps, 4.9 MB). The older Render screenshots were removed.
