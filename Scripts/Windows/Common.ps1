@@ -22,6 +22,8 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
 }
 function Initialize-VSEnvironment {
+    # Each launch prepends to PATH; a third launch in one shell left cmd unable to find xcopy.
+    if ($env:VSCMD_VER) { return }
     $msbuild = Get-MSBuild
     $installation = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $msbuild) '../../..'))
     $developerShell = Join-Path $installation 'Common7/Tools/Launch-VsDevShell.ps1'

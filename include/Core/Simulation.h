@@ -12,6 +12,7 @@ struct Cell {
     int x{}, y{};
     bool operator==(const Cell &) const = default;
 };
+
 inline constexpr Cell directions[]{{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
 Cell operator+(Cell a, Cell b);
 enum class Algorithm { BFS, DFS, Dijkstra };
@@ -26,6 +27,7 @@ struct Config {
     // hotzones: cost 5 at the centre, -1 per step out to 1
     bool weighted = false;
 };
+
 inline constexpr int hotzonePeak = 5;
 struct Grid {
     int width{}, height{};
@@ -45,7 +47,7 @@ struct SearchResult {
     std::string failure;
 };
 SearchResult search(const Grid &grid, Cell start, Cell goal, Algorithm algorithm,
-                    const std::vector<Cell> &blocked = {}, std::optional<Cell> forbiddenFirst = std::nullopt);
+                const std::vector<Cell> &blocked = {}, std::optional<Cell> forbiddenFirst = std::nullopt);
 Grid generateGrid(const Config &config);
 int hotzoneCount(int width, int height);
 struct Statistics {

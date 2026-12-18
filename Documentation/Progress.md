@@ -69,3 +69,5 @@ Review fixes: a crash during a power-up now ends the countdown (new test, 364,02
 Build note: on rebuilds the post-build asset copy nests into Bin/.../Assets/Assets when the folder already exists; delete Bin/<platform>/<arch>/<config>/Assets before rebuilding after asset changes.
 
 Media: Render/render.gif re-recorded with the power-up, hotzones and road-sign HUD (1200 px wide, about 15 fps, 4.9 MB). The older Render screenshots were removed.
+
+Windows CI: the windows-2025 job failed on every push at the Distribution build with "'xcopy' is not recognized". Build.ps1 ran Launch-VsDevShell on each call, and the CI step calls it three times in one shell, growing PATH each time. Initialize-VSEnvironment in Scripts/Windows/Common.ps1 now skips the launch when VSCMD_VER is already set. Not yet verified: it needs a push to run the Windows job.
